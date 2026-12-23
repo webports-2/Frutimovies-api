@@ -224,6 +224,13 @@ const TODAY = new Date().toISOString().slice(0, 10);
 let items = [], results = [], status = 'Loading…';
 let tab = 'home';
 
+const store = (k, v) => {
+  try {
+    if (v === undefined) return JSON.parse(localStorage.getItem(k));
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {}
+};
+
 function isReleased(dateStr) {
   if (!dateStr) return false;
   return dateStr.slice(0, 10) <= TODAY;
@@ -457,7 +464,6 @@ function search() {
 }
 
 let current;
-const store = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const img = (p, size) => p ? `https://image.tmdb.org/t/p/${size}${p}` : '';
 const bg = (n, url) => { if (url) n.style.backgroundImage = `url("${url}")`; return n; };
 
@@ -635,13 +641,34 @@ function episodes(item, d) {
   select.onchange = loadEps;
   search.oninput = () => { query = search.value.toLowerCase(); draw(); };
   const asList = btn('', 'list', '', () => view(true)), asTiles = btn('', 'tiles', '', () => view(false));
-  const view = on => { strip.classList.toggle('list', on); asList.setAttribute('aria-pressed', on); asTiles.setAttribute('aria-pressed', !on); };
-  view(false);
+  const savedListView = !!store('epListView');
+  const view = on => {
+    store('epListView', !!on);
+    strip.classList.toggle('list', on);
+    asList.setAttribute('aria-pressed', on);
+    asTiles.setAttribute('aria-pressed', !on);
+  };
+  view(savedListView);
   const tools = box('tools', search,
     btn('', 'search', '', () => { search.hidden = !search.hidden; if (search.hidden) { search.value = query = ''; draw(); } else search.focus(); }),
     btn('', 'sort', '', () => { reversed = !reversed; draw(); }), asList, asTiles);
   if (seasons.length) loadEps(); else strip.textContent = 'No episodes listed.';
   return box('ds', box('sh', box('st', select, count), tools), strip);
+}
+
+// Saved player preferences
+const prefs = Object.assign({
+  serverLabel: '',
+  quality: 0,
+  speed: 1,
+  loop: false,
+  volume: 1,
+  muted: false
+}, store('playerPrefs') || {});
+
+function savePrefs(patch) {
+  Object.assign(prefs, patch);
+  store('playerPrefs', prefs);
 }
 
 // Player controls
@@ -667,11 +694,28 @@ function episodes(item, d) {
     else if (stage.requestFullscreen) stage.requestFullscreen();
     else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
   };
+
+  // Apply saved audio, speed, and loop settings
+  v.volume = Math.min(1, Math.max(0, Number(prefs.volume) ?? 1));
+  v.muted = !!prefs.muted;
+  v.loop = !!prefs.loop;
+  $('loop').textContent = 'Loop: ' + (v.loop ? 'on' : 'off');
+  $('loop').ariaPressed = v.loop;
+  const savedSpeed = Number(prefs.speed) || 1;
+  v.defaultPlaybackRate = v.playbackRate = savedSpeed;
+
   v.ontimeupdate = v.onloadedmetadata = v.ondurationchange = update;
   v.onplay = () => { setPlayIcon('M6 4h4v16H6zm8 0h4v16h-4z'); $('play').ariaLabel = 'Pause'; wake(); };
   v.onpause = () => { setPlayIcon('M7 4v16l13-8z'); $('play').ariaLabel = 'Play'; wake(); };
   v.onemptied = () => { v.onpause(); update(); };
-  v.onvolumechange = () => { pct($('vol'), v.muted ? 0 : v.volume); $('mute').style.opacity = v.muted || !v.volume ? .4 : 1; };
+  v.onvolumechange = () => {
+    pct($('vol'), v.muted ? 0 : v.volume);
+    $('mute').style.opacity = v.muted || !v.volume ? .4 : 1;
+    savePrefs({ volume: v.volume, muted: v.muted });
+  };
+  pct($('vol'), v.muted ? 0 : v.volume);
+  $('mute').style.opacity = v.muted || !v.volume ? .4 : 1;
+
   stage.onpointermove = stage.onpointerdown = wake;
   stage.addEventListener('focusin', wake);
   v.onclick = () => { clearTimeout(click); click = setTimeout(tap, 220); };
@@ -687,7 +731,7 @@ function episodes(item, d) {
   drag($('vol'), volume);
   const arrows = (el, fn) => el.onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); fn(d); } };
   arrows($('seek'), d => jump(d * 10)); arrows($('vol'), d => volume(v.volume + d * .1));
-  $('mute').onclick = () => v.muted = !v.muted;
+  $('mute').onclick = () => { v.muted = !v.muted; savePrefs({ muted: v.muted }); };
   const menu = open => { $('menu').hidden = !open; $('gear').ariaExpanded = open; if (open) { $('serverMenu').hidden = true; $('serverPick').ariaExpanded = false; } };
   const serverMenu = open => { $('serverMenu').hidden = !open; $('serverPick').ariaExpanded = open; if (open) { $('menu').hidden = true; $('gear').ariaExpanded = false; } };
   $('gear').onclick = () => menu($('menu').hidden);
@@ -696,9 +740,22 @@ function episodes(item, d) {
     if (!e.target.closest('#menu,#gear')) menu(false);
     if (!e.target.closest('#serverMenu,#serverPick')) serverMenu(false);
   });
-  $('loop').onclick = e => { v.loop = !v.loop; e.target.textContent = 'Loop: ' + (v.loop ? 'on' : 'off'); e.target.ariaPressed = v.loop; };
+  $('loop').onclick = e => {
+    v.loop = !v.loop;
+    e.target.textContent = 'Loop: ' + (v.loop ? 'on' : 'off');
+    e.target.ariaPressed = v.loop;
+    savePrefs({ loop: v.loop });
+  };
   const speeds = document.querySelectorAll('[data-s]');
-  speeds.forEach(b => b.onclick = () => { v.defaultPlaybackRate = v.playbackRate = +b.dataset.s; speeds.forEach(o => o.ariaPressed = o === b); });
+  speeds.forEach(b => {
+    const rate = +b.dataset.s;
+    b.setAttribute('aria-pressed', rate === savedSpeed);
+    b.onclick = () => {
+      v.defaultPlaybackRate = v.playbackRate = rate;
+      speeds.forEach(o => o.ariaPressed = o === b);
+      savePrefs({ speed: rate });
+    };
+  });
   if (!document.pictureInPictureEnabled) $('pip').hidden = true;
   $('pip').onclick = () => v.requestPictureInPicture().catch(() => {});
   document.addEventListener('keydown', e => {
@@ -707,7 +764,7 @@ function episodes(item, d) {
     if (k === ' ' || k === 'k') { e.preventDefault(); tap(); }
     else if (k === 'arrowleft' || k === 'j') jump(-10);
     else if (k === 'arrowright' || k === 'l') jump(10);
-    else if (k === 'm') { v.muted = !v.muted; pop(v.muted ? 'Muted' : 'Sound on'); }
+    else if (k === 'm') { v.muted = !v.muted; savePrefs({ muted: v.muted }); pop(v.muted ? 'Muted' : 'Sound on'); }
     else if (k === 'f') full();
   });
 })();
@@ -730,11 +787,8 @@ function proxyUrl(stream) {
   return API + stream.play;
 }
 
-let preferred = 0;
-try { preferred = Number(localStorage.getItem('quality')) || 0; } catch {}
 function savePreferred(height) {
-  preferred = height;
-  try { localStorage.setItem('quality', height); } catch {}
+  savePrefs({ quality: height });
 }
 
 function showQuality(options) {
@@ -758,7 +812,7 @@ function hlsQuality(hls) {
   const levels = hls.levels.map((l, index) => ({ index, height: l.height || 0, bitrate: l.bitrate }))
     .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
   if (levels.length < 2) return showQuality([]);
-  const chosen = preferred ? (levels.find(l => l.height <= preferred) || levels[levels.length - 1]) : null;
+  const chosen = prefs.quality ? (levels.find(l => l.height <= prefs.quality) || levels[levels.length - 1]) : null;
   if (chosen) hls.currentLevel = chosen.index;
   showQuality([
     { label: 'Auto', on: !chosen, pick: () => { savePreferred(0); hls.currentLevel = -1; } },
@@ -850,6 +904,7 @@ function syncServerUI() {
     itemBtn.onclick = () => {
       $('serverMenu').hidden = true;
       $('serverPick').ariaExpanded = false;
+      savePrefs({ serverLabel: s.label });
       playStream(currentStreams[i], i);
     };
     menuBox.append(itemBtn);
@@ -859,11 +914,14 @@ function syncServerUI() {
 function playStream(stream, idx, auto = false, resumeAt = 0) {
   cleanupPlayer();
   currentStream = stream;
+  if (stream?.label) savePrefs({ serverLabel: stream.label });
   showQuality([]);
   const video = $('videoPlayer');
   const statusEl = $('playerStatus');
   const token = ++playToken;
 
+  video.defaultPlaybackRate = video.playbackRate = Number(prefs.speed) || 1;
+  video.loop = !!prefs.loop;
   syncServerUI();
 
   let failed = false;
@@ -935,7 +993,7 @@ function renderServerBar(streams) {
   }
   for (const [key, list] of variants) {
     list.sort((a, b) => qualityNum(b) - qualityNum(a));
-    const pick = (preferred && list.find(s => qualityNum(s) <= preferred)) || list[0];
+    const pick = (prefs.quality && list.find(s => qualityNum(s) <= prefs.quality)) || list[0];
     pick.variants = list.filter(s => s.quality);
     best.set(key, pick);
   }
@@ -1001,10 +1059,22 @@ async function watchContent(id, type, title, season, episode) {
       found.push(...streams);
       renderServerBar(found);
       if (!started && currentStreams.length) {
-        started = true;
-        playStream(currentStreams[0], 0, true);
+        const savedIdx = prefs.serverLabel
+          ? currentStreams.findIndex(s => s.label === prefs.serverLabel && !s.dead)
+          : -1;
+        if (savedIdx >= 0) {
+          started = true;
+          playStream(currentStreams[savedIdx], savedIdx, true);
+        } else if (!prefs.serverLabel) {
+          started = true;
+          playStream(currentStreams[0], 0, true);
+        }
       }
     });
+    if (!started && path === currentPath && currentStreams.length) {
+      started = true;
+      playStream(currentStreams[0], 0, true);
+    }
     if (!started && path === currentPath) statusEl.textContent = 'no streams found';
   } catch (e) {
     statusEl.textContent = 'error: ' + e.message;
