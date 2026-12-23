@@ -1,4 +1,14 @@
-name = "movies-api"
-pages_build_output_dir = "public"
+name = "frutimovies-api"
+main = "src/worker.js"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat", "nodejs_compat_do_not_populate_process_env"]
+# keep variables added in the dashboard when redeploying
+keep_vars = true
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[build]
+command = "node scripts/fetch-players.mjs"
+watch_dir = "scripts"
