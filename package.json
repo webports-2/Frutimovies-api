@@ -12,7 +12,7 @@
     "@p-stream/providers": "github:movie-web-rip/pstream-providers#production"
   },
   "patchedDependencies": {
-    "@p-stream/providers@github:movie-web-rip/pstream-providers#8f8a949": "patches/@p-stream%2Fproviders@3.2.0.patch"
+    "@p-stream/providers@github:movie-web-rip/pstream-providers#8f8a949": "patches/pstream.patch"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
