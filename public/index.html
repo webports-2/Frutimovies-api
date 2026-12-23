@@ -61,11 +61,36 @@
       color: #888; font-size: 12px; cursor: pointer; white-space: nowrap;
     }
     .server-btn:hover { background: #222; color: #ccc; }
-    .server-btn.active { background: #e50914; border-color: #e50914; color: #fff; }
+    .server-btn.active { background: #fff; border-color: #fff; color: #000; }
     .server-btn.dead { opacity: 0.4; text-decoration: line-through; }
 
     .player-content { flex: 1; position: relative; background: #000; }
-    .player-content video { width: 100%; height: 100%; background: #000; }
+    .player-content { min-height: 0; }
+    #stage { position: absolute; inset: 0; background: #000; color: #fff; overflow: hidden; }
+    #stage video { display: block; width: 100%; height: 100%; background: #000; }
+    #stage.idle { cursor: none; }
+    .bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
+      padding: 28px 12px calc(8px + env(safe-area-inset-bottom, 0px)); background: linear-gradient(transparent, rgba(0,0,0,.9));
+      transition: opacity .25s, transform .25s; }
+    .idle .bar { opacity: 0; transform: translateY(16px); pointer-events: none; }
+    .bar button { font: inherit; font-size: 13px; color: #fff; background: transparent; border: 0; border-radius: 6px; padding: 6px 8px; cursor: pointer; }
+    .bar button:hover { background: #fff2; }
+    .bar button:active { transform: scale(.9); }
+    .bar svg { width: 22px; height: 22px; fill: currentColor; display: block; }
+    #time { font-size: 13px; color: #ccc; margin-right: auto; }
+    .track { height: 16px; cursor: pointer; touch-action: none; display: flex; align-items: center; --p: 0%; }
+    .track i { position: relative; width: 100%; height: 4px; border-radius: 4px; background: linear-gradient(90deg, #fff var(--p), #555 var(--p)); }
+    .track i::after { content: ""; position: absolute; left: var(--p); top: 50%; width: 13px; height: 13px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); }
+    .track:hover i { height: 7px; }
+    #seek { width: 100%; margin: 0 8px; }
+    #vol { width: 72px; margin-right: 8px; --p: 100%; }
+    #menu { position: absolute; right: 8px; bottom: 100%; background: #161616; border: 1px solid #333; border-radius: 10px; padding: 6px; display: grid; min-width: 140px; max-height: 240px; overflow: auto; }
+    #menu[hidden] { display: none; }
+    #menu b { padding: 4px 8px; font-size: 12px; color: #888; }
+    #menu [aria-pressed="true"] { background: #fff; color: #000; }
+    #pop { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); background: #000b; padding: 12px 20px; border-radius: 32px; opacity: 0; pointer-events: none; }
+    #pop.go { animation: pop .6s; }
+    @keyframes pop { from { opacity: 1; } to { opacity: 0; } }
 
     .loading { text-align: center; padding: 60px; color: #555; }
 
@@ -83,11 +108,11 @@
     .detail-info .meta-line { font-size: 13px; color: #888; margin-bottom: 4px; }
     .detail-info .overview { font-size: 14px; color: #aaa; line-height: 1.5; margin-top: 12px; }
     .play-btn {
-      margin-top: 16px; padding: 10px 28px; background: #e50914; color: #fff;
+      margin-top: 16px; padding: 10px 28px; background: #fff; color: #000;
       border: none; border-radius: 6px; font-size: 14px; font-weight: 600;
       cursor: pointer;
     }
-    .play-btn:hover { background: #f40612; }
+    .play-btn:hover { background: #ccc; }
     .play-btn:disabled { background: #444; cursor: wait; }
 
     .seasons { margin-top: 20px; }
@@ -96,7 +121,7 @@
       padding: 6px 14px; background: #222; border: none; border-radius: 4px;
       color: #aaa; font-size: 13px; cursor: pointer;
     }
-    .season-tab.active { background: #e50914; color: #fff; }
+    .season-tab.active { background: #fff; color: #000; }
     .episode-list { display: flex; flex-direction: column; gap: 6px; }
     .episode-item {
       padding: 10px 14px; background: #1a1a1a; border-radius: 6px;
@@ -146,11 +171,94 @@
   </div>
   <div class="server-bar" id="serverBar"></div>
   <div class="player-content" id="playerContent">
-    <video id="videoPlayer" controls autoplay></video>
+    <div id="stage">
+    <video id="videoPlayer" autoplay playsinline></video>
+<div id="pop" aria-hidden="true"></div>
+<div class="bar">
+<div id="seek" class="track" role="slider" tabindex="0" aria-label="Seek"><i></i></div>
+<button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></svg></button>
+<button id="back" aria-label="Back 10 seconds"><svg viewBox="0 0 24 24"><path d="M11 6v12l-9-6zM21 6v12l-9-6z"/></svg></button>
+<button id="fwd" aria-label="Skip 10 seconds"><svg viewBox="0 0 24 24"><path d="M3 6l9 6-9 6zM13 6l9 6-9 6z"/></svg></button>
+<button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9zm13-1q4 4 0 8l1.500 1.500q5-5.500 0-11z"/></svg></button>
+<div id="vol" class="track" role="slider" tabindex="0" aria-label="Volume"><i></i></div>
+<span id="time">0:00 / 0:00</span>
+<button id="gear" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg></button>
+<button id="pip" aria-label="Mini player"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7zm7 5h6v4h-6z"/></svg></button>
+<button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
+<div id="menu" hidden>
+<button id="loop" aria-pressed="false">Loop: off</button>
+<b>Speed</b>
+<button data-s="0.5">0.5×</button><button data-s="1" aria-pressed="true">Normal</button><button data-s="1.25">1.25×</button><button data-s="1.5">1.5×</button><button data-s="2">2×</button>
+</div>
+</div>
+    </div>
   </div>
 </div>
 
 <script>
+// player controls
+(() => {
+  const $ = id => document.getElementById(id), v = $('videoPlayer'), stage = $('stage');
+  const fmt = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0'); return h ? h + ':' + String(m).padStart(2, '0') + ':' + x : m + ':' + x; };
+  const loaded = () => v.readyState > 0;
+  const pct = (el, n) => el.style.setProperty('--p', n * 100 + '%');
+  const icon = d => $('play').querySelector('path').setAttribute('d', d);
+  const update = () => {
+    const d = Number.isFinite(v.duration) ? v.duration : 0;
+    const t = fmt(v.currentTime) + ' / ' + fmt(d);
+    $('time').textContent = t; $('seek').setAttribute('aria-valuetext', t);
+    pct($('seek'), d ? v.currentTime / d : 0);
+  };
+  let hide, click;
+  const wake = () => { stage.classList.remove('idle'); clearTimeout(hide); hide = setTimeout(() => { if (!v.paused) stage.classList.add('idle'); }, 2500); };
+  const pop = t => { const p = $('pop'); p.textContent = t; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); wake(); };
+  const tap = () => { if (!loaded()) return; pop(v.paused ? 'Play' : 'Pause'); v.paused ? v.play().catch(() => {}) : v.pause(); };
+  const jump = n => { if (!loaded()) return; v.currentTime = Math.max(0, v.currentTime + n); pop((n > 0 ? '+' : '−') + Math.abs(n) + 's'); };
+  const full = () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if (stage.requestFullscreen) stage.requestFullscreen();
+    else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen();
+  };
+  v.ontimeupdate = v.onloadedmetadata = v.ondurationchange = update;
+  v.onplay = () => { icon('M6 4h4v16H6zm8 0h4v16h-4z'); $('play').ariaLabel = 'Pause'; wake(); };
+  v.onpause = () => { icon('M7 4v16l13-8z'); $('play').ariaLabel = 'Play'; wake(); };
+  v.onemptied = () => { v.onpause(); update(); };
+  v.onvolumechange = () => { pct($('vol'), v.muted ? 0 : v.volume); $('mute').style.opacity = v.muted || !v.volume ? .4 : 1; };
+  stage.onpointermove = stage.onpointerdown = wake;
+  stage.addEventListener('focusin', wake);
+  v.onclick = () => { clearTimeout(click); click = setTimeout(tap, 220); };
+  v.ondblclick = e => { clearTimeout(click); const r = v.getBoundingClientRect(), x = (e.clientX - r.left) / r.width; x < .33 ? jump(-10) : x > .67 ? jump(10) : full(); };
+  $('play').onclick = tap; $('back').onclick = () => jump(-10); $('fwd').onclick = () => jump(10); $('full').onclick = full;
+  const drag = (el, set) => {
+    const at = e => { const r = el.getBoundingClientRect(); set(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width))); };
+    el.onpointerdown = e => { el.setPointerCapture(e.pointerId); at(e); };
+    el.onpointermove = e => { if (el.hasPointerCapture(e.pointerId)) at(e); };
+  };
+  const volume = n => { v.muted = false; v.volume = Math.min(1, Math.max(0, n)); };
+  drag($('seek'), n => { if (Number.isFinite(v.duration)) { v.currentTime = n * v.duration; update(); } });
+  drag($('vol'), volume);
+  const arrows = (el, fn) => el.onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); fn(d); } };
+  arrows($('seek'), d => jump(d * 10)); arrows($('vol'), d => volume(v.volume + d * .1));
+  $('mute').onclick = () => v.muted = !v.muted;
+  const menu = open => { $('menu').hidden = !open; $('gear').ariaExpanded = open; };
+  $('gear').onclick = () => menu($('menu').hidden);
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu,#gear')) menu(false); });
+  $('loop').onclick = e => { v.loop = !v.loop; e.target.textContent = 'Loop: ' + (v.loop ? 'on' : 'off'); e.target.ariaPressed = v.loop; };
+  const speeds = document.querySelectorAll('[data-s]');
+  speeds.forEach(b => b.onclick = () => { v.defaultPlaybackRate = v.playbackRate = +b.dataset.s; speeds.forEach(o => o.ariaPressed = o === b); });
+  if (!document.pictureInPictureEnabled) $('pip').hidden = true;
+  $('pip').onclick = () => v.requestPictureInPicture().catch(() => {});
+  document.addEventListener('keydown', e => {
+    if (!$('playerOverlay').classList.contains('active') || e.target.matches('input,button') || e.ctrlKey || e.metaKey) return;
+    const k = e.key.toLowerCase();
+    if (k === ' ' || k === 'k') { e.preventDefault(); tap(); }
+    else if (k === 'arrowleft' || k === 'j') jump(-10);
+    else if (k === 'arrowright' || k === 'l') jump(10);
+    else if (k === 'm') { v.muted = !v.muted; pop(v.muted ? 'Muted' : 'Sound on'); }
+    else if (k === 'f') full();
+  });
+})();
+
 const API = '';
 const IMG = 'https://image.tmdb.org/t/p';
 
