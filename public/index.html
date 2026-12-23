@@ -220,8 +220,14 @@ main.typing *{animation:none!important}
 <script>
 const $ = id => document.getElementById(id);
 const API = '';
+const TODAY = new Date().toISOString().slice(0, 10);
 let items = [], results = [], status = 'Loading…';
 let tab = 'home';
+
+function isReleased(dateStr) {
+  if (!dateStr) return false;
+  return dateStr.slice(0, 10) <= TODAY;
+}
 
 const paths = {
   play: 'M8 6.8c0-1.4 1.5-2.2 2.700-1.500l8 5.200c1.100.7 1.100 2.300 0 3l-8 5.200c-1.200.7-2.700-.1-2.700-1.500z',
@@ -307,8 +313,10 @@ function section(heading, list, cls, ranked) {
 let slide = 0;
 function drawHero() {
   const hero = $('hero');
-  if (!hero || !items.length) return;
-  const list = [...items].sort((a, b) => b.score - a.score).slice(0, 5);
+  if (!hero) return;
+  const released = items.filter(x => x.released !== false);
+  if (!released.length) return;
+  const list = [...released].sort((a, b) => b.score - a.score).slice(0, 5);
   slide %= list.length;
   const x = list[slide];
   const art = x.img ? `url("${x.img.replace('/w1280', '/original')}")` : `linear-gradient(130deg,hsl(0 0% 45%),hsl(0 0% 18%))`;
@@ -354,21 +362,22 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => {
 function render() {
   $('main').textContent = '';
   const q = $('find').value.trim().toLowerCase();
+  const visibleItems = items.filter(x => x.released !== false);
   if (tab !== 'home' || q) {
-    const list = tab === 'list' ? (store('myItems') || []).map(x => x.item) : items.filter(x => tab === 'home' || x.type === tab);
+    const list = tab === 'list' ? (store('myItems') || []).map(x => x.item) : visibleItems.filter(x => tab === 'home' || x.type === tab);
     const found = q && tab !== 'list' ? results.filter(x => tab === 'home' || x.type === tab) : list.filter(x => x.title.toLowerCase().includes(q));
     section(tab === 'list' ? 'My List' : tab === 'home' ? 'Results' : tab + 's', found, 'grid');
     if (!found.length) $('main').append(el('p', q ? 'No titles match your search.' : 'Nothing saved yet. Open a title and press + to add it.', 'empty'));
-  } else if (!items.length) {
+  } else if (!visibleItems.length) {
     $('main').append(el('p', status, 'empty'));
   } else {
     const hero = el('section');
     hero.id = 'hero';
     $('main').append(hero);
     drawHero();
-    section('Top 10 right now', [...items].sort((a, b) => b.score - a.score).slice(0, 10), 'row', true);
-    section('Shows', items.filter(x => x.type === 'Show'), 'row');
-    section('Movies', items.filter(x => x.type === 'Movie'), 'row');
+    section('Top 10 right now', [...visibleItems].sort((a, b) => b.score - a.score).slice(0, 10), 'row', true);
+    section('Shows', visibleItems.filter(x => x.type === 'Show'), 'row');
+    section('Movies', visibleItems.filter(x => x.type === 'Movie'), 'row');
   }
 }
 
@@ -397,20 +406,23 @@ async function tmdb(path) {
 
 const toItem = r => {
   const kind = r.media_type || (r.first_air_date ? 'tv' : 'movie');
+  const dateStr = r.release_date || r.first_air_date || '';
   return {
     kind,
     type: kind === 'tv' ? 'Show' : 'Movie',
     id: r.id,
     title: r.title || r.name,
     text: r.overview || '',
-    year: (r.release_date || r.first_air_date || '').slice(0, 4),
+    dateStr,
+    released: isReleased(dateStr),
+    year: dateStr.slice(0, 4),
     score: (r.vote_average || 0).toFixed(1),
     hue: 0,
     img: r.backdrop_path && 'https://image.tmdb.org/t/p/w1280' + r.backdrop_path,
     poster: r.poster_path && 'https://image.tmdb.org/t/p/w500' + r.poster_path
   };
 };
-const onlyTitles = list => list.map(toItem).filter(x => ['movie', 'tv'].includes(x.kind) && x.title);
+const onlyTitles = list => list.map(toItem).filter(x => ['movie', 'tv'].includes(x.kind) && x.title && x.released);
 
 async function load() {
   try {
@@ -527,19 +539,24 @@ async function showDetail(item) {
   add.setAttribute('aria-label', 'Add to or remove from My List');
 
   const recs = d.recommendations?.results?.length
-    ? d.recommendations.results.slice(0, 15).map(r => ({
-        type: item.type,
-        kind: item.kind,
-        id: r.id,
-        title: r.title || r.name,
-        text: r.overview || '',
-        year: (r.release_date || r.first_air_date || '').slice(0, 4),
-        score: (r.vote_average || 0).toFixed(1),
-        hue: r.id % 360,
-        img: r.backdrop_path && img(r.backdrop_path, 'w1280'),
-        poster: img(r.poster_path, 'w500')
-      }))
-    : items.filter(x => x.type === item.type && x !== item);
+    ? d.recommendations.results
+        .filter(r => isReleased(r.release_date || r.first_air_date || ''))
+        .slice(0, 15)
+        .map(r => ({
+          type: item.type,
+          kind: item.kind,
+          id: r.id,
+          title: r.title || r.name,
+          text: r.overview || '',
+          dateStr: r.release_date || r.first_air_date || '',
+          released: true,
+          year: (r.release_date || r.first_air_date || '').slice(0, 4),
+          score: (r.vote_average || 0).toFixed(1),
+          hue: r.id % 360,
+          img: r.backdrop_path && img(r.backdrop_path, 'w1280'),
+          poster: img(r.poster_path, 'w500')
+        }))
+    : items.filter(x => x.type === item.type && x !== item && x.released !== false);
 
   let epSection, simSection;
   const firstSeason = (d.seasons || []).find(s => s.season_number > 0)?.season_number;
@@ -578,7 +595,7 @@ function titled(heading, sub, body) {
 function episodes(item, d) {
   let list = [], query = '', reversed = false, request = 0;
   const strip = box('strip'), count = el('div'), select = el('select'), search = el('input');
-  const seasons = (d.seasons || []).filter(s => s.season_number > 0);
+  const seasons = (d.seasons || []).filter(s => s.season_number > 0 && (!s.air_date || isReleased(s.air_date)));
   seasons.forEach(s => { const o = el('option', s.name); o.value = s.season_number; select.append(o); });
   select.setAttribute('aria-label', 'Season');
   search.placeholder = 'Search episodes'; search.hidden = true;
@@ -605,7 +622,8 @@ function episodes(item, d) {
     strip.textContent = 'Loading…';
     let eps;
     try {
-      eps = item.id ? ((await tmdb(`tv/${item.id}/season/${select.value}`)).episodes || []) : [];
+      const rawEps = item.id ? ((await tmdb(`tv/${item.id}/season/${select.value}`)).episodes || []) : [];
+      eps = rawEps.filter(e => !e.air_date || isReleased(e.air_date));
     } catch {
       eps = [];
     }
