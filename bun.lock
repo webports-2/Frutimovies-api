@@ -14,7 +14,7 @@
     },
   },
   "patchedDependencies": {
-    "@p-stream/providers@github:movie-web-rip/pstream-providers#8f8a949": "patches/@p-stream%2Fproviders@3.2.0.patch",
+    "@p-stream/providers@github:movie-web-rip/pstream-providers#8f8a949": "patches/pstream.patch",
   },
   "packages": {
     "@cloudflare/kv-asset-handler": ["@cloudflare/kv-asset-handler@0.5.1", "", {}, "sha512-48OysfSW3MkQY1XjkhkpPkgrEkOvgfoyHzA2eyX5wpzFpijC02uWigv3hkNdJdT3C7ybW/U17yYHXeR68pLeww=="],
