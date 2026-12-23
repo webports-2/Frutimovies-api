@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto";
 import assert from "node:assert";
 
 const PORT = 8799, BASE = `http://127.0.0.1:${PORT}`;
-const server = spawn("npx", ["wrangler", "pages", "dev", "--port", String(PORT), "--binding", "PROXY_SECRET=s", "--binding", "TMDB_API_KEY=x"], { stdio: "ignore", detached: true });
+const server = spawn("npx", ["wrangler", "dev", "--port", String(PORT), "--var", "PROXY_SECRET:s", "--var", "TMDB_API_KEY:x"], { stdio: "ignore", detached: true });
 import { writeFileSync, rmSync } from "node:fs";
 writeFileSync("public/list.m3u8", "#EXTM3U\n#EXTINF:4,\nseg1.ts\n");
 try {
