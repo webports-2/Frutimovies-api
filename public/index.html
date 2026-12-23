@@ -269,6 +269,7 @@ const IMG = 'https://image.tmdb.org/t/p';
 let searchTimer;
 let currentStreams = [];
 let currentPath = null;
+let expectedMin = 0; // real runtime from TMDB, in minutes
 const searchInput = document.getElementById('searchInput');
 searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
@@ -551,6 +552,20 @@ function playStream(stream, idx, auto = false, resumeAt = 0) {
   video.addEventListener('playing', () => { clearTimeout(stall); status.textContent = ''; }, { once: true });
   video.addEventListener('error', fail, { once: true });
 
+  // wrong title check: the video's length should be close to the real runtime
+  const checkLength = () => {
+    if (token !== playToken) return video.removeEventListener('durationchange', checkLength);
+    const min = video.duration / 60;
+    if (!expectedMin || !isFinite(min) || min <= 0) return;
+    if (Math.abs(min - expectedMin) > Math.max(8, expectedMin * 0.15)) {
+      video.removeEventListener('durationchange', checkLength);
+      video.pause();
+      fail();
+      if (!(auto && idx + 1 < currentStreams.length)) status.textContent = 'this server has the wrong video, try another';
+    }
+  };
+  video.addEventListener('durationchange', checkLength);
+
   if (stream.type === 'hls') {
     const src = proxyUrl(stream);
     if (Hls.isSupported()) {
@@ -642,6 +657,13 @@ async function watchContent(id, type, title, season, episode) {
     : `/api/stream/tv/${id}/${season}/${episode}`;
   currentPath = path;
   currentStream = null;
+
+  expectedMin = 0;
+  try {
+    const info = await api(type === 'movie' ? `/api/movie/${id}` : `/api/tv/${id}/season/${season}`);
+    expectedMin = (type === 'movie' ? info.runtime : info.episodes.find(e => e.episode_number === episode)?.runtime) || 0;
+  } catch {}
+  if (path !== currentPath) return;
 
   let started = false;
   const found = [];
