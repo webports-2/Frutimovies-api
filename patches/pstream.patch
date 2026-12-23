@@ -1,0 +1,21 @@
+{
+  "name": "movies-api",
+  "version": "1.0.0",
+  "description": "Self-hosted movie streaming API",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/fetch-players.mjs",
+    "dev": "node scripts/fetch-players.mjs && wrangler pages dev",
+    "test": "node test/smoke.mjs"
+  },
+  "dependencies": {
+    "@p-stream/providers": "github:movie-web-rip/pstream-providers#production"
+  },
+  "patchedDependencies": {
+    "@p-stream/providers@github:movie-web-rip/pstream-providers#8f8a949": "patches/pstream.patch"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "wrangler": "^4"
+  }
+}
