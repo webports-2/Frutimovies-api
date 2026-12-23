@@ -151,6 +151,14 @@ main.typing *{animation:none!important}
 .track:hover i{height:7px}
 #seek{width:100%;margin:0 8px}
 #vol{width:72px;margin-right:8px;--p:100%}
+#serverWrap{position:relative;display:inline-flex;align-items:center}
+#serverPick{display:inline-flex;align-items:center;gap:6px;max-width:190px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#serverPick span{overflow:hidden;text-overflow:ellipsis}
+#serverMenu{position:absolute;right:0;bottom:calc(100% + 6px);background:#14161c;border:1px solid #2a2d34;border-radius:12px;padding:6px;display:grid;gap:2px;min-width:170px;max-height:min(320px,55vh);overflow:auto;z-index:5}
+#serverMenu[hidden]{display:none}
+#serverMenu button{text-align:left;white-space:nowrap;font-size:12px;padding:6px 10px;border-radius:8px;color:#e0e0e0}
+#serverMenu button[aria-pressed="true"]{background:#e8e8ea;color:#06070a;font-weight:700}
+#serverMenu button.dead{opacity:.45;text-decoration:line-through}
 #menu{position:absolute;right:8px;bottom:100%;background:#14161c;border:1px solid #2a2d34;border-radius:14px;padding:6px;display:grid;min-width:140px;max-height:min(360px,60vh);overflow:auto}
 #menu[hidden]{display:none}
 #quality{display:grid}
@@ -193,6 +201,13 @@ main.typing *{animation:none!important}
         <button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9zm13-1q4 4 0 8l1.500 1.500q5-5.500 0-11z"/></svg></button>
         <div id="vol" class="track" role="slider" tabindex="0" aria-label="Volume"><i></i></div>
         <span id="time">0:00 / 0:00</span>
+        <div id="serverWrap">
+          <button id="serverPick" type="button" aria-label="Select server" aria-expanded="false">
+            <svg viewBox="0 0 24 24" style="width:16px;height:16px;flex:none"><path d="M4 5h16v5H4zm0 9h16v5H4zm3-7h2v1H7zm0 9h2v1H7z"/></svg>
+            <span id="serverLabel">Server</span>
+          </button>
+          <div id="serverMenu" hidden></div>
+        </div>
         <button id="tv" aria-label="Play on TV" title="Play on TV"><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zm2 2v9h14V6zm3 13h8v2H8z"/></svg></button>
         <button id="gear" aria-label="Settings" title="Settings" aria-expanded="false"><span class="gear-icon" style="display:inline-block;width:22px;height:22px;vertical-align:middle;background:currentColor;-webkit-mask:url('https://img.icons8.com/?size=100&id=83214&format=png&color=000000') center/contain no-repeat;mask:url('https://img.icons8.com/?size=100&id=83214&format=png&color=000000') center/contain no-repeat"></span></button>
         <button id="pip" aria-label="Mini player"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7zm7 5h6v4h-6z"/></svg></button>
@@ -310,8 +325,21 @@ function drawHero() {
   gold.append(icon('star', true));
   meta.append(gold, ` ${x.score} · ${x.year} · ${x.type}`);
   const actions = el('div');
-  if (x.kind === 'movie' && x.id) {
-    actions.append(btn('Watch', 'play', 'play', () => watchContent(x.id, 'movie', x.title)));
+  if (x.id) {
+    actions.append(btn('Watch', 'play', 'play', async () => {
+      if (x.kind === 'movie') {
+        watchContent(x.id, 'movie', x.title);
+      } else {
+        try {
+          const d = await tmdb(`tv/${x.id}`);
+          const firstSeason = (d.seasons || []).find(s => s.season_number > 0)?.season_number;
+          if (firstSeason) watchContent(x.id, 'tv', x.title, firstSeason, 1);
+          else openItem(x);
+        } catch {
+          openItem(x);
+        }
+      }
+    }));
   }
   actions.append(btn('More info', 'info', '', () => openItem(x)));
   const dots = el('div', '', 'dots');
@@ -619,7 +647,7 @@ function episodes(item, d) {
     pct($('seek'), dur ? v.currentTime / dur : 0);
   };
   let hide, click;
-  const wake = () => { stage.classList.remove('idle'); clearTimeout(hide); hide = setTimeout(() => { if (!v.paused) stage.classList.add('idle'); }, 2500); };
+  const wake = () => { stage.classList.remove('idle'); clearTimeout(hide); hide = setTimeout(() => { if (!v.paused && $('serverMenu').hidden && $('menu').hidden) stage.classList.add('idle'); }, 2500); };
   const pop = t => { const p = $('pop'); p.textContent = t; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go'); wake(); };
   const tap = () => { if (!loaded()) return; pop(v.paused ? 'Play' : 'Pause'); v.paused ? v.play().catch(() => {}) : v.pause(); };
   const jump = n => { if (!loaded()) return; v.currentTime = Math.max(0, v.currentTime + n); pop((n > 0 ? '+' : '−') + Math.abs(n) + 's'); };
@@ -649,9 +677,14 @@ function episodes(item, d) {
   const arrows = (el, fn) => el.onkeydown = e => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key]; if (d) { e.preventDefault(); e.stopPropagation(); fn(d); } };
   arrows($('seek'), d => jump(d * 10)); arrows($('vol'), d => volume(v.volume + d * .1));
   $('mute').onclick = () => v.muted = !v.muted;
-  const menu = open => { $('menu').hidden = !open; $('gear').ariaExpanded = open; };
+  const menu = open => { $('menu').hidden = !open; $('gear').ariaExpanded = open; if (open) { $('serverMenu').hidden = true; $('serverPick').ariaExpanded = false; } };
+  const serverMenu = open => { $('serverMenu').hidden = !open; $('serverPick').ariaExpanded = open; if (open) { $('menu').hidden = true; $('gear').ariaExpanded = false; } };
   $('gear').onclick = () => menu($('menu').hidden);
-  document.addEventListener('pointerdown', e => { if (!e.target.closest('#menu,#gear')) menu(false); });
+  $('serverPick').onclick = () => serverMenu($('serverMenu').hidden);
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('#menu,#gear')) menu(false);
+    if (!e.target.closest('#serverMenu,#serverPick')) serverMenu(false);
+  });
   $('loop').onclick = e => { v.loop = !v.loop; e.target.textContent = 'Loop: ' + (v.loop ? 'on' : 'off'); e.target.ariaPressed = v.loop; };
   const speeds = document.querySelectorAll('[data-s]');
   speeds.forEach(b => b.onclick = () => { v.defaultPlaybackRate = v.playbackRate = +b.dataset.s; speeds.forEach(o => o.ariaPressed = o === b); });
@@ -791,6 +824,34 @@ async function playOnTV() {
 }
 $('tv').addEventListener('click', playOnTV);
 
+function syncServerUI() {
+  document.querySelectorAll('.server-btn').forEach((b, i) => {
+    const s = currentStreams[i];
+    if (!s) return;
+    const isActive = currentStream ? s.label === currentStream.label : i === 0;
+    b.classList.toggle('active', isActive);
+    b.classList.toggle('dead', !!s.dead);
+  });
+  const activeStream = currentStream || currentStreams[0];
+  $('serverLabel').textContent = activeStream ? (activeStream.label + (activeStream.quality ? ' ' + activeStream.quality : '')) : 'Server';
+  const menuBox = $('serverMenu');
+  menuBox.textContent = '';
+  currentStreams.forEach((s, i) => {
+    const itemBtn = document.createElement('button');
+    itemBtn.type = 'button';
+    itemBtn.textContent = s.label + (s.quality ? ' ' + s.quality : '');
+    const isActive = currentStream ? s.label === currentStream.label : i === 0;
+    itemBtn.setAttribute('aria-pressed', isActive);
+    if (s.dead) itemBtn.classList.add('dead');
+    itemBtn.onclick = () => {
+      $('serverMenu').hidden = true;
+      $('serverPick').ariaExpanded = false;
+      playStream(currentStreams[i], i);
+    };
+    menuBox.append(itemBtn);
+  });
+}
+
 function playStream(stream, idx, auto = false, resumeAt = 0) {
   cleanupPlayer();
   currentStream = stream;
@@ -799,9 +860,7 @@ function playStream(stream, idx, auto = false, resumeAt = 0) {
   const statusEl = $('playerStatus');
   const token = ++playToken;
 
-  document.querySelectorAll('.server-btn').forEach(b => b.classList.remove('active'));
-  const sBtn = document.querySelector(`.server-btn[data-idx="${idx}"]`);
-  if (sBtn) sBtn.classList.add('active');
+  syncServerUI();
 
   let failed = false;
   const fail = () => {
@@ -809,7 +868,7 @@ function playStream(stream, idx, auto = false, resumeAt = 0) {
     failed = true;
     clearTimeout(stall);
     stream.dead = true;
-    if (sBtn) sBtn.classList.add('dead');
+    syncServerUI();
     const next = idx + 1;
     if (auto && next < currentStreams.length) {
       statusEl.textContent = `${stream.providerName} failed — trying next server...`;
@@ -888,6 +947,7 @@ function renderServerBar(streams) {
   bar.innerHTML = unique.map((s, i) =>
     `<button type="button" class="server-btn${(currentStream ? s.label === currentStream.label : i === 0) ? ' active' : ''}${s.dead ? ' dead' : ''}" data-idx="${i}" onclick="playStream(currentStreams[${i}], ${i})">${s.label}${s.quality ? ' ' + s.quality : ''}</button>`
   ).join('');
+  syncServerUI();
 }
 
 async function scrapeEach(path, onStreams) {
@@ -919,6 +979,8 @@ async function watchContent(id, type, title, season, episode) {
   statusEl.textContent = 'scraping sources...';
   cleanupPlayer();
   $('serverBar').innerHTML = '';
+  $('serverMenu').innerHTML = '';
+  $('serverLabel').textContent = 'Server';
 
   const path = type === 'movie'
     ? `/api/stream/movie/${id}`
