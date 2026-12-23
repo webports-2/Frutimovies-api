@@ -1165,6 +1165,29 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
 render();
 onScroll();
 load();
+
+// Tell Fruit OS about newly released titles
+async function checkForNew() {
+  if (window.top === window) return;
+  const lists = await Promise.allSettled(['trending/all/week', 'movie/now_playing', 'tv/on_the_air'].map(tmdb));
+  const cutoff = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  const found = new Map();
+  for (const list of lists) {
+    if (list.status !== 'fulfilled') continue;
+    for (const x of (list.value.results || []).map(toItem)) {
+      const d = x.dateStr.slice(0, 10);
+      if (['movie', 'tv'].includes(x.kind) && x.title && d >= cutoff && d <= today) found.set(x.kind + ':' + x.id, x);
+    }
+  }
+  if (!found.size) return;
+  const known = store('osKnown');
+  const fresh = known ? [...found].filter(([key]) => !known.includes(key)) : [];
+  store('osKnown', [...new Set([...(known || []), ...found.keys()])].slice(-500));
+  if (fresh.length) window.top.postMessage({ type: 'FRUIT_MOVIES_UPDATE', items: fresh.map(([, x]) => ({ title: x.title, type: x.type })) }, '*');
+}
+checkForNew();
+setInterval(checkForNew, 15 * 60 * 1000);
 </script>
 </body>
 </html>
