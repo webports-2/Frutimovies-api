@@ -84,8 +84,9 @@
     .track:hover i { height: 7px; }
     #seek { width: 100%; margin: 0 8px; }
     #vol { width: 72px; margin-right: 8px; --p: 100%; }
-    #menu { position: absolute; right: 8px; bottom: 100%; background: #161616; border: 1px solid #333; border-radius: 10px; padding: 6px; display: grid; min-width: 140px; max-height: 240px; overflow: auto; }
+    #menu { position: absolute; right: 8px; bottom: 100%; background: #161616; border: 1px solid #333; border-radius: 10px; padding: 6px; display: grid; min-width: 140px; max-height: min(360px, 60vh); overflow: auto; }
     #menu[hidden] { display: none; }
+    #quality { display: grid; }
     #menu b { padding: 4px 8px; font-size: 12px; color: #888; }
     #menu [aria-pressed="true"] { background: #fff; color: #000; }
     #pop { position: absolute; top: 45%; left: 50%; transform: translate(-50%, -50%); background: #000b; padding: 12px 20px; border-radius: 32px; opacity: 0; pointer-events: none; }
@@ -182,10 +183,13 @@
 <button id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l6 5V4L7 9zm13-1q4 4 0 8l1.500 1.500q5-5.500 0-11z"/></svg></button>
 <div id="vol" class="track" role="slider" tabindex="0" aria-label="Volume"><i></i></div>
 <span id="time">0:00 / 0:00</span>
-<button id="gear" aria-label="Settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg></button>
+<button id="tv" aria-label="Play on TV" title="Play on TV"><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zm2 2v9h14V6zm3 13h8v2H8z"/></svg></button>
+<button id="gear" aria-label="Settings" title="Settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10 2h4l.5 3 1.6.7 2.5-1.8 2.8 2.8-1.8 2.5.7 1.6 3 .5v4l-3 .5-.7 1.6 1.8 2.5-2.8 2.8-2.5-1.8-1.6.7-.5 3h-4l-.5-3-1.6-.7-2.5 1.8-2.8-2.8 1.8-2.5-.7-1.6-3-.5v-4l3-.5.7-1.6-1.8-2.5 2.8-2.8 2.5 1.8 1.6-.7zm2 6.500a3.500 3.500 0 100 7 3.500 3.500 0 000-7z"/></svg></button>
 <button id="pip" aria-label="Mini player"><svg viewBox="0 0 24 24"><path d="M3 5h18v14H3zm2 2v10h14V7zm7 5h6v4h-6z"/></svg></button>
 <button id="full" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></button>
 <div id="menu" hidden>
+<b>Quality</b>
+<div id="quality"></div>
 <button id="loop" aria-pressed="false">Loop: off</button>
 <b>Speed</b>
 <button data-s="0.5">0.5×</button><button data-s="1" aria-pressed="true">Normal</button><button data-s="1.25">1.25×</button><button data-s="1.5">1.5×</button><button data-s="2">2×</button>
@@ -404,9 +408,120 @@ function proxyUrl(stream) {
 }
 
 let playToken = 0;
+let currentStream = null;
 
-function playStream(stream, idx, auto = false) {
+// Quality: a chosen height is remembered and applied to every server that offers it
+let preferred = 0; // 0 = auto
+try { preferred = Number(localStorage.getItem('quality')) || 0; } catch {}
+function savePreferred(height) {
+  preferred = height;
+  try { localStorage.setItem('quality', height); } catch {}
+}
+
+function showQuality(options) {
+  const box = document.getElementById('quality');
+  box.textContent = '';
+  if (!options.length) options = [{ label: 'Only one available', on: true }];
+  for (const o of options) {
+    const b = document.createElement('button');
+    b.textContent = o.label;
+    b.setAttribute('aria-pressed', o.on);
+    b.onclick = () => {
+      if (!o.pick) return;
+      o.pick();
+      box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+    };
+    box.append(b);
+  }
+}
+
+function hlsQuality(hls) {
+  const levels = hls.levels.map((l, index) => ({ index, height: l.height || 0, bitrate: l.bitrate }))
+    .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+  if (levels.length < 2) return showQuality([]);
+  const chosen = preferred ? (levels.find(l => l.height <= preferred) || levels[levels.length - 1]) : null;
+  if (chosen) hls.currentLevel = chosen.index;
+  showQuality([
+    { label: 'Auto', on: !chosen, pick: () => { savePreferred(0); hls.currentLevel = -1; } },
+    ...levels.map(l => ({
+      label: l.height ? l.height + 'p' : Math.round(l.bitrate / 1000) + ' kbps',
+      on: l === chosen,
+      pick: () => { savePreferred(l.height); hls.currentLevel = l.index; },
+    })),
+  ]);
+}
+
+function fileQuality(stream, idx) {
+  const variants = stream.variants || [];
+  if (variants.length < 2) return showQuality([]);
+  showQuality(variants.map(x => ({
+    label: x.quality,
+    on: x.url === stream.url,
+    pick: () => {
+      savePreferred(qualityNum(x));
+      const at = document.getElementById('videoPlayer').currentTime;
+      playStream({ ...x, variants, label: stream.label }, idx, false, at);
+    },
+  })));
+}
+
+// Play on TV: Chromecast from Chrome, AirPlay from Safari
+window.__onGCastApiAvailable = available => {
+  if (!available) return;
+  cast.framework.CastContext.getInstance().setOptions({
+    receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,
+    autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED,
+  });
+};
+const castScript = document.createElement('script');
+castScript.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+document.head.append(castScript);
+
+async function playOnTV() {
+  const video = document.getElementById('videoPlayer');
+  const status = document.getElementById('playerStatus');
+  if (!currentStream || !video.readyState) {
+    status.textContent = 'wait for the video to start, then press the TV button';
+    return;
+  }
+  const url = new URL(proxyUrl(currentStream), location.href).href;
+  const at = video.currentTime;
+
+  if (video.webkitShowPlaybackTargetPicker) {
+    // AirPlay needs the browser's own HLS playback, not hls.js
+    if (video._hls) {
+      video._hls.destroy();
+      video._hls = null;
+      video.src = url;
+      video.addEventListener('loadedmetadata', () => { video.currentTime = at; video.play().catch(() => {}); }, { once: true });
+      showQuality([]);
+    }
+    video.webkitShowPlaybackTargetPicker();
+    return;
+  }
+  if (!window.cast?.framework) {
+    status.textContent = 'to play on a TV, open this site in Chrome or Safari';
+    return;
+  }
+  try {
+    const context = cast.framework.CastContext.getInstance();
+    if (!context.getCurrentSession()) await context.requestSession();
+    const info = new chrome.cast.media.MediaInfo(url, currentStream.type === 'hls' ? 'application/x-mpegurl' : 'video/mp4');
+    const request = new chrome.cast.media.LoadRequest(info);
+    request.currentTime = at;
+    await context.getCurrentSession().loadMedia(request);
+    video.pause();
+    status.textContent = 'playing on your TV';
+  } catch (e) {
+    if (e !== 'cancel') status.textContent = 'the TV could not play this server, try another';
+  }
+}
+document.getElementById('tv').addEventListener('click', playOnTV);
+
+function playStream(stream, idx, auto = false, resumeAt = 0) {
   cleanupPlayer();
+  currentStream = stream;
+  showQuality([]);
   const video = document.getElementById('videoPlayer');
   const status = document.getElementById('playerStatus');
   const token = ++playToken;
@@ -432,6 +547,7 @@ function playStream(stream, idx, auto = false) {
     }
   };
   const stall = setTimeout(fail, 15000);
+  if (resumeAt) video.addEventListener('loadedmetadata', () => { if (token === playToken) video.currentTime = resumeAt; }, { once: true });
   video.addEventListener('playing', () => { clearTimeout(stall); status.textContent = ''; }, { once: true });
   video.addEventListener('error', fail, { once: true });
 
@@ -441,7 +557,7 @@ function playStream(stream, idx, auto = false) {
       const hls = new Hls();
       hls.loadSource(src);
       hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => { video.play().catch(() => {}); });
+      hls.on(Hls.Events.MANIFEST_PARSED, () => { hlsQuality(hls); video.play().catch(() => {}); });
       hls.on(Hls.Events.ERROR, (_e, data) => { if (data.fatal) fail(); });
       video._hls = hls;
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -451,6 +567,7 @@ function playStream(stream, idx, auto = false) {
   } else {
     video.src = proxyUrl(stream);
     video.play().catch(() => {});
+    fileQuality(stream, idx);
   }
   status.textContent = 'loading...';
 }
@@ -462,12 +579,20 @@ function qualityNum(s) {
 function renderServerBar(streams) {
   const bar = document.getElementById('serverBar');
   const best = new Map();
+  const variants = new Map();
 
   // One button per server, keeping its highest quality; unlabeled mirrors stay separate
   for (const s of streams) {
     const key = s.providerName + ':' + s.type + (s.quality ? '' : ':' + s.url);
-    const cur = best.get(key);
-    if (!cur || qualityNum(s) > qualityNum(cur)) best.set(key, s);
+    if (!variants.has(key)) variants.set(key, []);
+    variants.get(key).push(s);
+  }
+  // highest quality by default, or the closest to the remembered choice
+  for (const [key, list] of variants) {
+    list.sort((a, b) => qualityNum(b) - qualityNum(a));
+    const pick = (preferred && list.find(s => qualityNum(s) <= preferred)) || list[0];
+    pick.variants = list.filter(s => s.quality);
+    best.set(key, pick);
   }
   const unique = [...best.values()];
   const count = {};
@@ -478,7 +603,7 @@ function renderServerBar(streams) {
 
   currentStreams = unique;
   bar.innerHTML = unique.map((s, i) =>
-    `<button class="server-btn${i === 0 ? ' active' : ''}${s.dead ? ' dead' : ''}" data-idx="${i}" onclick="playStream(currentStreams[${i}], ${i})">${s.label}${s.quality ? ' ' + s.quality : ''}</button>`
+    `<button class="server-btn${(currentStream ? s.label === currentStream.label : i === 0) ? ' active' : ''}${s.dead ? ' dead' : ''}" data-idx="${i}" onclick="playStream(currentStreams[${i}], ${i})">${s.label}${s.quality ? ' ' + s.quality : ''}</button>`
   ).join('');
 }
 
@@ -516,6 +641,7 @@ async function watchContent(id, type, title, season, episode) {
     ? `/api/stream/movie/${id}`
     : `/api/stream/tv/${id}/${season}/${episode}`;
   currentPath = path;
+  currentStream = null;
 
   let started = false;
   const found = [];
